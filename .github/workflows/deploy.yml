@@ -1,0 +1,52 @@
+name: Deploy PWA
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Extract and build
+        run: |
+          mkdir app site
+          for z in *.zip; do unzip -q -o "$z" -d app; done
+          PKG=$(find app -name package.json -not -path '*/node_modules/*' -not -path '*/__MACOSX/*' | awk '{print length, $0}' | sort -n | head -1 | cut -d' ' -f2-)
+          [ -n "$PKG" ] || { echo "package.json not found"; exit 1; }
+          cd "$(dirname "$PKG")"
+          npm install
+          if grep -q '"vite"' package.json; then
+            npm run build -- --base=/viper-repair-pwa/
+          else
+            CI=false PUBLIC_URL=/viper-repair-pwa npm run build
+          fi
+          for d in dist build out; do
+            if [ -f "$d/index.html" ]; then
+              cp -r "$d/." "$GITHUB_WORKSPACE/site/"
+              exit 0
+            fi
+          done
+          echo "Build output not found"; exit 1
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
